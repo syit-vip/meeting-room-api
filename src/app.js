@@ -38,6 +38,7 @@ export const rooms = [
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function createMemoryStore() {
   return { reservations: [] };
@@ -165,6 +166,29 @@ export function createApp(store = createMemoryStore()) {
 
     return response.status(201).json({ reservation });
   });
+
+  function deleteReservationHandler(request, response) {
+    const { reservationId } = request.params;
+
+    if (!uuidPattern.test(reservationId ?? "")) {
+      return response.status(400).json({ error: "预约 ID 格式不合法" });
+    }
+
+    const index = store.reservations.findIndex(
+      (reservation) => reservation.id === reservationId
+    );
+    if (index === -1) {
+      return response.status(404).json({ error: "预约不存在或已取消" });
+    }
+
+    store.reservations.splice(index, 1);
+    return response.status(204).end();
+  }
+
+  app.delete(
+    ["/api/reservations/:reservationId", "/api/reservations"],
+    deleteReservationHandler
+  );
 
   app.use((error, _request, response, _next) => {
     if (error instanceof SyntaxError && "body" in error) {

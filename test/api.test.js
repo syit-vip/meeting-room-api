@@ -96,3 +96,142 @@ test("拒绝不合法的时间段", async () => {
 
   assert.equal(response.status, 400);
 });
+
+test("取消预约后时段释放且不影响其他预约", async () => {
+  const createFirst = await fetch(`${baseUrl}/api/reservations`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      roomId: "yunshan",
+      date: "2035-07-01",
+      startTime: "09:00",
+      endTime: "10:00",
+      organizer: "用户甲",
+      title: "将被取消的会议"
+    })
+  });
+  const first = (await createFirst.json()).reservation;
+  assert.equal(createFirst.status, 201);
+
+  const createSecond = await fetch(`${baseUrl}/api/reservations`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      roomId: "yunshan",
+      date: "2035-07-01",
+      startTime: "11:00",
+      endTime: "12:00",
+      organizer: "用户乙",
+      title: "保留的会议"
+    })
+  });
+  const second = (await createSecond.json()).reservation;
+  assert.equal(createSecond.status, 201);
+
+  const occupied = await fetch(
+    `${baseUrl}/api/rooms?date=2035-07-01&startTime=09:00&endTime=10:00`
+  );
+  const occupiedBody = await occupied.json();
+  const yunshanBefore = occupiedBody.rooms.find((room) => room.id === "yunshan");
+  assert.equal(yunshanBefore.available, false);
+
+  const deleteResponse = await fetch(`${baseUrl}/api/reservations/${first.id}`, {
+    method: "DELETE"
+  });
+  assert.equal(deleteResponse.status, 204);
+  assert.equal(await deleteResponse.text(), "");
+
+  const released = await fetch(
+    `${baseUrl}/api/rooms?date=2035-07-01&startTime=09:00&endTime=10:00`
+  );
+  const releasedBody = await released.json();
+  const yunshanAfter = releasedBody.rooms.find((room) => room.id === "yunshan");
+  assert.equal(yunshanAfter.available, true);
+
+  const listResponse = await fetch(`${baseUrl}/api/reservations?date=2035-07-01`);
+  const listBody = await listResponse.json();
+  assert.equal(listBody.reservations.length, 1);
+  assert.equal(listBody.reservations[0].id, second.id);
+  assert.equal(listBody.reservations[0].title, "保留的会议");
+
+  const recreateResponse = await fetch(`${baseUrl}/api/reservations`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      roomId: "yunshan",
+      date: "2035-07-01",
+      startTime: "09:00",
+      endTime: "10:00",
+      organizer: "用户丙",
+      title: "重新预约同一时段"
+    })
+  });
+  assert.equal(recreateResponse.status, 201);
+  const recreated = (await recreateResponse.json()).reservation;
+
+  const cleanup = await fetch(`${baseUrl}/api/reservations/${recreated.id}`, {
+    method: "DELETE"
+  });
+  assert.equal(cleanup.status, 204);
+});
+
+test("取消不存在的预约返回 404", async () => {
+  const response = await fetch(
+    `${baseUrl}/api/reservations/00000000-0000-4000-8000-000000000000`,
+    { method: "DELETE" }
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 404);
+  assert.equal(body.error, "预约不存在或已取消");
+});
+
+test("重复取消同一预约第二次返回 404", async () => {
+  const createResponse = await fetch(`${baseUrl}/api/reservations`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      roomId: "chaoxi",
+      date: "2035-07-02",
+      startTime: "14:00",
+      endTime: "15:00",
+      organizer: "测试用户",
+      title: "重复取消会议"
+    })
+  });
+  const { reservation } = await createResponse.json();
+
+  const firstDelete = await fetch(`${baseUrl}/api/reservations/${reservation.id}`, {
+    method: "DELETE"
+  });
+  assert.equal(firstDelete.status, 204);
+
+  const secondDelete = await fetch(`${baseUrl}/api/reservations/${reservation.id}`, {
+    method: "DELETE"
+  });
+  const body = await secondDelete.json();
+
+  assert.equal(secondDelete.status, 404);
+  assert.equal(body.error, "预约不存在或已取消");
+});
+
+test("取消预约时 ID 格式不合法返回 400", async () => {
+  const response = await fetch(`${baseUrl}/api/reservations/not-a-uuid`, {
+    method: "DELETE"
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 400);
+  assert.match(body.error, /格式不合法/);
+  assert.equal("stack" in body, false);
+});
+
+test("取消预约时 ID 缺失返回 400", async () => {
+  const response = await fetch(`${baseUrl}/api/reservations/`, {
+    method: "DELETE"
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 400);
+  assert.match(body.error, /格式不合法/);
+});
