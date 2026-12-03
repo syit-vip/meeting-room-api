@@ -24,5 +24,6 @@ npm test
 - `GET /api/rooms?date=YYYY-MM-DD&startTime=HH:mm&endTime=HH:mm`
 - `GET /api/reservations?date=YYYY-MM-DD`
 - `POST /api/reservations`
+- `DELETE /api/reservations/{reservationId}`
 
 当前数据保存在进程内存中，仅用于 LoopForge 多仓教程演示。容器重启后预约记录会重置。
